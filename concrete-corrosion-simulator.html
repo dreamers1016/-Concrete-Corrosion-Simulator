@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Concrete Corrosion Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0d1b2a;
+  --panel-bg: #111f30;
+  --card-bg: #16283d;
+  --border: #1e3a54;
+  --text: #c8d8e8;
+  --text-muted: #7a9ab8;
+  --accent: #4facde;
+  --concrete: #7a7e85;
+  --rebar-col: #b8c5d0;
+  --rust-col: #c4522a;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Sans', sans-serif;
+  min-height: 100vh;
+  padding: 20px;
+  animation: fadeIn 0.6s ease both;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.app { max-width: 1100px; margin: 0 auto; }
+
+/* ── Header ───────────────────────────────── */
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.app-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.app-title span { color: var(--text-muted); font-weight: 400; }
+
+/* ── Phase Badges ─────────────────────────── */
+.phase-badges { display: flex; gap: 5px; flex-wrap: wrap; }
+
+.phase-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--card-bg);
+  transition: background 0.25s, border-color 0.25s, color 0.25s;
+  white-space: nowrap;
+  cursor: default;
+}
+.phase-badge.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0d1b2a;
+  font-weight: 600;
+}
+.phase-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.62rem;
+  opacity: 0.65;
+}
+
+/* ── Main Grid ────────────────────────────── */
+.app-main {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 18px;
+  align-items: start;
+}
+
+/* ── Canvas wrapper ───────────────────────── */
+.canvas-wrapper {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  animation: fadeIn 0.7s ease 0.1s both;
+}
+#simCanvas { display: block; width: 100%; }
+
+/* ── Controls panel ───────────────────────── */
+.ctrl-panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: fadeIn 0.7s ease 0.2s both;
+}
+
+.section-label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+
+.ctrl-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+}
+.ctrl-name { font-weight: 500; color: var(--text); }
+.ctrl-val  { font-family: 'IBM Plex Mono', monospace; font-size: 0.73rem; color: var(--accent); font-weight: 500; }
+
+input[type="range"] {
+  width: 100%; height: 4px;
+  -webkit-appearance: none; appearance: none;
+  background: var(--border); border-radius: 2px;
+  outline: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px; height: 13px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  transition: transform 0.1s;
+}
+input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.25); }
+input[type="range"]::-moz-range-thumb {
+  width: 13px; height: 13px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--bg);
+}
+
+hr.divider { border: none; border-top: 1px solid var(--border); }
+
+/* ── Readouts ─────────────────────────────── */
+.readout-grid { display: grid; gap: 7px; }
+.readout-row  { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ro-label { font-size: 0.73rem; color: var(--text-muted); }
+.ro-val   { font-family: 'IBM Plex Mono', monospace; font-size: 0.78rem; color: var(--accent); font-weight: 500; }
+.ro-val.warn { color: #f0a030; }
+.ro-val.crit { color: #e84040; }
+
+/* ── Status ───────────────────────────────── */
+.status-box {
+  display: flex; align-items: center; justify-content: center;
+  padding: 9px 12px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--panel-bg);
+}
+.status-txt { font-family: 'IBM Plex Mono', monospace; font-size: 0.82rem; font-weight: 600; letter-spacing: 0.04em; }
+.s-ok   { color: #50c878; }
+.s-warn { color: #f0a030; }
+.s-crit { color: #e84040; }
+.s-fail { color: #ff2020; }
+
+/* ── Legend ───────────────────────────────── */
+.legend { display: flex; gap: 10px; flex-wrap: wrap; }
+.leg-item { display: flex; align-items: center; gap: 5px; font-size: 0.68rem; color: var(--text-muted); }
+.leg-dot  { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+/* ── Footer ───────────────────────────────── */
+.app-footer {
+  margin-top: 14px;
+  padding: 12px 18px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  animation: fadeIn 0.7s ease 0.3s both;
+}
+.foot-label { font-size: 0.62rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 3px; }
+.foot-text  { font-size: 0.83rem; color: var(--text); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── Header ──────────────────────────────────────────── -->
+  <header class="app-header">
+    <h1 class="app-title">Concrete Corrosion <span>Simulator</span></h1>
+    <div class="phase-badges" id="phaseBadges"></div>
+  </header>
+
+  <!-- ── Main ────────────────────────────────────────────── -->
+  <main class="app-main">
+
+    <div class="canvas-wrapper">
+      <canvas id="simCanvas"></canvas>
+    </div>
+
+    <aside class="ctrl-panel">
+      <div class="section-label">Parameters</div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-row">
+          <span class="ctrl-name">Corrosion Level</span>
+          <span class="ctrl-val" id="vCorr">0%</span>
+        </div>
+        <input type="range" id="sCorr" min="0" max="100" value="0" step="1">
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-row">
+          <span class="ctrl-name">Rebar Diameter</span>
+          <span class="ctrl-val" id="vRebar">16 mm</span>
+        </div>
+        <input type="range" id="sRebar" min="8" max="32" value="16" step="2">
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-row">
+          <span class="ctrl-name">Cover Depth</span>
+          <span class="ctrl-val" id="vCover">40 mm</span>
+        </div>
+        <input type="range" id="sCover" min="20" max="75" value="40" step="5">
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-row">
+          <span class="ctrl-name">Concrete Grade</span>
+          <span class="ctrl-val" id="vFc">C30</span>
+        </div>
+        <input type="range" id="sFc" min="20" max="50" value="30" step="5">
+      </div>
+
+      <hr class="divider">
+
+      <div class="section-label">Live Readouts</div>
+      <div class="readout-grid">
+        <div class="readout-row">
+          <span class="ro-label">Rust expansion</span>
+          <span class="ro-val" id="rDeltaU">0.000 mm</span>
+        </div>
+        <div class="readout-row">
+          <span class="ro-label">Internal pressure</span>
+          <span class="ro-val" id="rP">0.00 MPa</span>
+        </div>
+        <div class="readout-row">
+          <span class="ro-label">Hoop stress max</span>
+          <span class="ro-val" id="rSigma">0.00 MPa</span>
+        </div>
+        <div class="readout-row">
+          <span class="ro-label">Tensile strength f<sub>ct</sub></span>
+          <span class="ro-val" id="rFct">0.00 MPa</span>
+        </div>
+        <div class="readout-row">
+          <span class="ro-label">Stress ratio σ/f<sub>ct</sub></span>
+          <span class="ro-val" id="rRatio">0.00</span>
+        </div>
+        <div class="readout-row">
+          <span class="ro-label">Crack onset x<sub>cr</sub></span>
+          <span class="ro-val" id="rXcr">— mm</span>
+        </div>
+        <div class="readout-row">
+          <span class="ro-label">Surface crack W<sub>s</sub></span>
+          <span class="ro-val" id="rWs">0.000 mm</span>
+        </div>
+      </div>
+
+      <hr class="divider">
+
+      <div class="status-box">
+        <span class="status-txt s-ok" id="statusTxt">✓ INTACT</span>
+      </div>
+
+      <div class="legend">
+        <div class="leg-item"><div class="leg-dot" style="background:#b8c5d0"></div>Steel</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#c4522a"></div>Rust</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#4a90d9"></div>Water</div>
+        <div class="leg-item"><div class="leg-dot" style="background:hsl(0,70%,55%)"></div>High stress</div>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- ── Footer ──────────────────────────────────────────── -->
+  <footer class="app-footer">
+    <div class="foot-label">Phase Description</div>
+    <div class="foot-text" id="footText">No corrosion detected. Structure is intact — concrete provides full alkaline protection to steel reinforcement.</div>
+  </footer>
+
+</div>
+<!-- ════════════════════════════════════════════════════════════
+     SIMULATOR ENGINE
+     Physics: Lamé thick-walled cylinder
+            + Porous zone δ₀  (Liu & Weyers 1998)
+            + E_r = 10 GPa    (amorphous rust calibration)
+            + Bhargava (2006)  crack width W_s
+            + Hillerborg       tension-softening
+     ════════════════════════════════════════════════════════════ -->
+<script>
+'use strict';
+
+/* ── Constants ──────────────────────────────────────────────── */
+const ALPHA = 3.5;    // Fe → Fe(OH)₃ volumetric expansion ratio
+const NU_C  = 0.2;    // Poisson's ratio (concrete)
+const E_R   = 10000;  // Rust modulus ~10 GPa (amorphous iron oxide, not crystalline) → MPa
+const W_C   = 0.30;   // Hillerborg critical crack width — concrete fully softened at W_s = W_c (mm)
+
+/* ── Phase definitions ──────────────────────────────────────── */
+const PHASES = [
+  { label: 'Water seeps in',
+    desc: 'Stage 1 — Chloride-laden or carbonated water permeates the concrete pores, starting the electrochemical chain. No damage yet.' },
+  { label: 'Rust forming',
+    desc: 'Stage 2 — Iron oxidises to Fe(OH)₃ (~3.5× volume). Products initially fill the interfacial transition zone (ITZ) void δ₀ — no pressure yet.' },
+  { label: 'Pressure builds',
+    desc: 'Stage 3 — ITZ void is fully occupied. Effective expansion Δu_eff > 0. Lamé pressure builds (E_r = 10 GPa, calibrated for amorphous rust).' },
+  { label: 'Micro-cracks',
+    desc: 'Stage 4 — Bhargava model: first measurable crack width W_s > 0. Stress has reached f_ct at the rebar face. Cracks are sub-mm and invisible to the naked eye.' },
+  { label: 'Visible cracks',
+    desc: 'Stage 5 — Surface crack width W_s ≥ 0.05 mm (Bhargava 2006). Now detectable with a feeler gauge. Hillerborg softening redistributes stress away from crack tips as concrete loses tensile capacity.' },
+  { label: 'Spalling',
+    desc: 'Stage 6 — Concrete cover delaminates and falls away under sustained expansion pressure. Rebar directly exposed to the environment.' },
+  { label: 'Cascade failure',
+    desc: 'Stage 7 — Structural integrity severely compromised. Bond, cross-section area, and ductility are all critically reduced. Immediate intervention required.' },
+];
+
+const PHASE_DESCS_NONE = 'No corrosion detected. Structure is intact — concrete provides full alkaline protection to steel reinforcement.';
+
+/* ── State ──────────────────────────────────────────────────── */
+const S = { corr: 0, diameter: 16, cover: 40, fc: 30 };
+
+/* ── Physics engine ─────────────────────────────────────────── */
+// Four calibration improvements over the original linear-elastic model:
+//  1. Porous zone δ₀  — rust fills ITZ void before pressure builds (Liu & Weyers 1998)
+//  2. E_r = 10 GPa    — amorphous rust is ~10× softer than crystalline iron
+//  3. Bhargava (2006) — empirical surface crack width W_s from excess corrosion depth
+//  4. Hillerborg      — tension-softening: hoop stress relaxes as crack opens
+function physics(corr, diameter, cover, fc) {
+  const a  = diameter / 2;           // rebar radius (mm)
+  const b  = a + cover;              // outer concrete zone radius (mm)
+  const xc = (corr / 100) * 5;      // corrosion depth (mm), 0–5 mm over 0–100 %
+  const du = xc * (ALPHA - 1);      // total radial rust expansion Δu (mm)
+
+  const Ec  = 4700 * Math.sqrt(fc);                 // ACI elastic modulus (MPa)
+  const fct = 0.3 * Math.pow(fc, 2 / 3);            // Eurocode tensile strength (MPa)
+  const a2  = a * a, b2 = b * b;
+
+  // ── Fix 1: Porous zone / ITZ free-expansion threshold ──────────────────────
+  // Rust products first fill the interfacial transition zone void δ₀ before
+  // exerting pressure. Lower-grade concrete has higher w/c → larger ITZ void.
+  const d0    = 0.010 + 0.040 * Math.max(0, 50 - fc) / 30; // δ₀ (mm): 0.050@C20 → 0.010@C50
+  const duEff = Math.max(0, du - d0);                        // effective expansion after void fill
+
+  // ── Fix 2: Lamé compliance with calibrated rust modulus ────────────────────
+  const comp = a * (1 / E_R + (1 / Ec) * ((b2 + a2) / (b2 - a2) + NU_C));
+  const p    = comp > 0 ? duEff / comp : 0;   // interface pressure (MPa)
+
+  // Elastic hoop stress at arbitrary radius r (mm)
+  const hoopAt = r => (p > 0 && b2 > a2)
+    ? p * a2 * (b2 + r * r) / (r * r * (b2 - a2))
+    : 0;
+  const sigEl = hoopAt(a);                    // elastic hoop stress at r=a (MPa)
+  const ratEl = fct > 0 ? sigEl / fct : 0;   // elastic stress ratio (can exceed 1 significantly)
+
+  // ── Critical corrosion depth at first crack initiation ─────────────────────
+  // Solve backwards from σ_θ(a) = f_ct through the Lamé equations:
+  const pCrit  = fct * (b2 - a2) / (b2 + a2); // pressure at cracking (MPa)
+  const xcCrit = (pCrit * comp + d0) / (ALPHA - 1); // critical x_corr (mm)
+
+  // ── Fix 3: Bhargava et al. (2006) empirical surface crack width ─────────────
+  // W_s = 0.0575 × (x_corr − x_cr)^0.6   [mm, calibrated to lab data]
+  const xcEx = Math.max(0, xc - xcCrit);
+  const Ws   = xcEx > 0 ? 0.0575 * Math.pow(xcEx, 0.6) : 0;
+
+  // ── Fix 4: Hillerborg tension-softening ────────────────────────────────────
+  // After cracking, hoop stress relaxes exponentially as the crack opens.
+  // This prevents the unphysical stress runaway of the linear-elastic model.
+  // σ_soft = f_ct × exp(−W_s / W_c),  where W_c = 0.30 mm (critical width)
+  const sigSoft = Ws > 0 ? fct * Math.exp(-Ws / W_C) : sigEl;
+  const ratSoft = fct > 0 ? sigSoft / fct : 0;
+
+  // Scale factor for heatmap: softens the displayed stress field post-crack
+  const softFac = (Ws > 0 && sigEl > 0) ? sigSoft / sigEl : 1;
+
+  return { du, duEff, d0, p, sigEl, ratEl, sigSoft, ratSoft, softFac, hoopAt, fct, Ws, xcCrit, xc, a, b, Ec };
+}
+
+/* ── Active phases ──────────────────────────────────────────── */
+function activePhases(corr, ph) {
+  const { duEff, Ws } = ph;
+  return [
+    corr   > 0,      // 1. Water seeps in
+    corr   > 5,      // 2. Rust forming
+    duEff  > 0,      // 3. Pressure builds (ITZ void filled, effective expansion > 0)
+    Ws     > 0,      // 4. Micro-cracks (Bhargava: any crack has nucleated)
+    Ws     > 0.05,   // 5. Visible cracks (Bhargava: W_s ≥ 0.05 mm, feeler-gauge detectable)
+    corr   > 60,     // 6. Spalling
+    corr   > 85,     // 7. Cascade failure
+  ];
+}
+
+function topPhase(active) {
+  for (let i = active.length - 1; i >= 0; i--) if (active[i]) return i;
+  return -1;
+}
+
+/* ── Seeded PRNG ────────────────────────────────────────────── */
+function rng(seed) {
+  let s = (seed + 1) >>> 0;
+  return () => { s = Math.imul(1664525, s) + 1013904223 >>> 0; return s / 0x100000000; };
+}
+
+/* ── Canvas setup ───────────────────────────────────────────── */
+const canvas = document.getElementById('simCanvas');
+const ctx    = canvas.getContext('2d');
+
+const CW = 620, CH = 460;
+canvas.width  = CW;
+canvas.height = CH;
+
+// Concrete panel rectangle
+const PNL = { x: 22, y: 14, w: 576, h: 390 };
+
+// Rebar visual positions (pixel coords, fixed layout)
+const RY  = PNL.y + Math.round(PNL.h * 0.60);  // rebar row y
+const RXS = [
+  PNL.x + Math.round(PNL.w * 0.18),
+  PNL.x + Math.round(PNL.w * 0.50),
+  PNL.x + Math.round(PNL.w * 0.82),
+];
+
+// Visual display scale: pixels per physical mm (for rebar/cover/rust sizes)
+// Panel represents ~480 mm of physical width — scale factor ≈ 1.2 px/mm
+// We amplify by 4× to make things clearly visible at educational scale
+const VSCALE = 4.0 * (PNL.w / 480);
+
+/* ── Concrete texture (pre-rendered offscreen) ──────────────── */
+let texCanvas = null;
+
+function buildTexture() {
+  texCanvas = document.createElement('canvas');
+  texCanvas.width  = PNL.w;
+  texCanvas.height = PNL.h;
+  const tc = texCanvas.getContext('2d');
+
+  // Base fill
+  tc.fillStyle = '#6e7278';
+  tc.fillRect(0, 0, PNL.w, PNL.h);
+
+  // Aggregate grains
+  const g = rng(17);
+  for (let i = 0; i < 1400; i++) {
+    const x = g() * PNL.w, y = g() * PNL.h;
+    const r = 0.8 + g() * 3.2;
+    const L = 44 + g() * 34;
+    tc.fillStyle = `hsl(215,4%,${L}%)`;
+    tc.beginPath();
+    tc.arc(x, y, r, 0, 6.283);
+    tc.fill();
+  }
+
+  // Subtle depth gradient
+  const grd = tc.createLinearGradient(0, 0, 0, PNL.h);
+  grd.addColorStop(0, 'rgba(255,255,255,0.06)');
+  grd.addColorStop(1, 'rgba(0,0,0,0.14)');
+  tc.fillStyle = grd;
+  tc.fillRect(0, 0, PNL.w, PNL.h);
+
+  // Blueprint-style horizontal form lines
+  tc.strokeStyle = 'rgba(0,0,0,0.08)';
+  tc.lineWidth = 1;
+  for (let y = 40; y < PNL.h; y += 40) {
+    tc.beginPath(); tc.moveTo(0, y); tc.lineTo(PNL.w, y); tc.stroke();
+  }
+}
+
+/* ── Water particles ────────────────────────────────────────── */
+const PARTS = [];
+const PMAX  = 55;
+let lastSpawn = 0;
+
+function spawnPart(time, corr) {
+  if (PARTS.length >= PMAX) return;
+  const interval = Math.max(40, 900 / (corr * 0.25 + 0.5));
+  if (time - lastSpawn < interval) return;
+  lastSpawn = time;
+
+  PARTS.push({
+    x:  PNL.x + Math.random() * PNL.w,
+    y:  PNL.y - 4,
+    vy: 0.9 + Math.random() * 1.3,
+    vx: (Math.random() - 0.5) * 0.4,
+    r:  1.5 + Math.random() * 1.8,
+    a:  0.6 + Math.random() * 0.35,
+  });
+}
+
+function tickParts(ph) {
+  const cracked = ph.Ws > 0;
+  for (let i = PARTS.length - 1; i >= 0; i--) {
+    const p = PARTS[i];
+    p.vy  += 0.06;
+    p.y   += p.vy;
+    p.x   += p.vx;
+
+    // Gravity toward nearest crack when cracked
+    if (cracked) {
+      let nearDx = Infinity;
+      for (const rx of RXS) {
+        const dx = rx - p.x;
+        if (Math.abs(dx) < Math.abs(nearDx)) nearDx = dx;
+      }
+      if (Math.abs(nearDx) < ph.b * VSCALE * 1.3 && p.y > RY - ph.b * VSCALE) {
+        p.vx += nearDx * 0.003;
+        if (p.y > RY - 10) p.a -= 0.04;
+      }
+    }
+
+    if (p.y > PNL.y + PNL.h + 8 || p.a <= 0 || p.x < PNL.x - 6 || p.x > PNL.x + PNL.w + 6) {
+      PARTS.splice(i, 1);
+    }
+  }
+}
+
+/* ── Stress → colour ────────────────────────────────────────── */
+function stressHue(ratio) {
+  // ratio = σ / f_ct; 0 = blue(safe), 0.5 = yellow, ≥1 = red(critical)
+  const t = Math.min(Math.max(ratio, 0), 1.5) / 1.5;
+  if (t < 0.5) return 220 - (220 - 55) * (t / 0.5);   // blue → yellow
+  return 55 - 55 * ((t - 0.5) / 0.5);                  // yellow → red
+}
+
+/* ── Jagged crack path ──────────────────────────────────────── */
+function drawCrack(cx, cy, angle, len, wid, seed) {
+  const rand = rng(seed);
+  const cos  = Math.cos(angle), sin = Math.sin(angle);
+  const px   = -sin, py = cos; // perpendicular
+  const steps = Math.max(4, Math.ceil(len / 7));
+  const step  = len / steps;
+
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  let x = cx, y = cy;
+  for (let i = 0; i < steps; i++) {
+    const j = (rand() - 0.5) * wid * 2.8;
+    x += cos * step + px * j;
+    y += sin * step + py * j;
+    ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = `rgba(225,218,205,${Math.min(wid / 3.5, 0.92)})`;
+  ctx.lineWidth   = wid;
+  ctx.lineCap     = 'round';
+  ctx.stroke();
+}
+
+/* ── Main render ────────────────────────────────────────────── */
+function render(ph) {
+  const { du, p, hoopAt, fct, softFac, Ws, a, b } = ph;
+  const corr = S.corr;
+
+  const rebarPx = Math.max(5, a  * VSCALE);   // visual rebar radius (px)
+  const covPx   = b  * VSCALE;                // visual outer zone radius (px)
+  const rustPx  = Math.max(0, du * VSCALE);   // visual rust ring thickness (px)
+
+  const spalling = corr >  60;
+  const failure  = corr >  85;
+
+  ctx.clearRect(0, 0, CW, CH);
+
+  /* ── 1. Concrete body ──────────────────────────────────── */
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(PNL.x, PNL.y, PNL.w, PNL.h);
+  ctx.clip();
+
+  if (texCanvas) ctx.drawImage(texCanvas, PNL.x, PNL.y);
+  else { ctx.fillStyle = '#6e7278'; ctx.fillRect(PNL.x, PNL.y, PNL.w, PNL.h); }
+
+  /* ── 2. Stress heatmap ─────────────────────────────────── */
+  // softFac < 1 post-crack: heatmap cools as crack relieves stress (Hillerborg)
+  if (p > 0 || Ws > 0) {
+    for (const rx of RXS) {
+      const outerR = covPx * 1.08;
+      const innerR = rebarPx * 0.85;
+      const grd = ctx.createRadialGradient(rx, RY, innerR, rx, RY, outerR);
+
+      const nStops = 10;
+      for (let i = 0; i <= nStops; i++) {
+        const t    = i / nStops;
+        const rMm  = a + t * (b - a);
+        const st   = hoopAt(rMm) * softFac;  // softened by Hillerborg factor
+        const r    = fct > 0 ? Math.min(st / fct, 1.5) : 0;
+        const hue  = stressHue(r);
+        const al   = Math.min(0.52, r * 0.38 + 0.02);
+        grd.addColorStop(t, `hsla(${hue.toFixed(0)},78%,52%,${al.toFixed(3)})`);
+      }
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(rx, RY, outerR, 0, 6.283);
+      ctx.fill();
+    }
+  }
+
+  /* ── 3. Rust rings ─────────────────────────────────────── */
+  if (rustPx > 0.4 && corr > 1.5) {
+    for (let ri = 0; ri < RXS.length; ri++) {
+      const rx = RXS[ri];
+      const ir = rebarPx;
+      const or = rebarPx + rustPx;
+
+      const rg = ctx.createRadialGradient(rx, RY, ir * 0.8, rx, RY, or * 1.05);
+      rg.addColorStop(0.0, '#6b1808');
+      rg.addColorStop(0.3, '#c4522a');
+      rg.addColorStop(0.65,'#d4642e');
+      rg.addColorStop(1.0, 'rgba(190,72,30,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(rx, RY, or * 1.05, 0, 6.283);
+      ctx.fill();
+
+      // Rust texture spots
+      if (corr > 8) {
+        const gr = rng(ri * 77 + 5);
+        const nd = Math.min(60, Math.floor(corr / 3));
+        for (let k = 0; k < nd; k++) {
+          const ang = gr() * 6.283;
+          const rad = ir + gr() * rustPx;
+          const dr  = 0.5 + gr() * 1.8;
+          ctx.fillStyle = `rgba(${80 + (gr()*50)|0},${10 + (gr()*15)|0},0,0.55)`;
+          ctx.beginPath();
+          ctx.arc(rx + Math.cos(ang)*rad, RY + Math.sin(ang)*rad, dr, 0, 6.283);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  /* ── 5. Cracks ─────────────────────────────────────────── */
+  // Crack width and length now driven by Bhargava W_s (mm), not elastic stress ratio.
+  // This gives calibrated, physically meaningful crack growth with corrosion depth.
+  if (Ws > 0) {
+    const wScale = Math.min(Ws / 0.30, 1.0);          // 0→1 over W_s = 0→0.3 mm
+    const cLen   = covPx * Math.min(0.35 + wScale * 1.3, 1.5);
+    const cWid   = Math.max(0.4, Math.min(Ws * 38, 5.5)); // px: ~0.4 hairline → 5.5 wide
+
+    for (let ri = 0; ri < RXS.length; ri++) {
+      const rx = RXS[ri];
+      const sR = rebarPx + rustPx + 1;
+
+      // Primary cracks: ±45° / ±135°
+      const pAngles = [Math.PI/4, 3*Math.PI/4, 5*Math.PI/4, 7*Math.PI/4];
+      for (let ai = 0; ai < pAngles.length; ai++) {
+        const ang = pAngles[ai];
+        const sx  = rx + Math.cos(ang) * sR;
+        const sy  = RY + Math.sin(ang) * sR;
+        drawCrack(sx, sy, ang, cLen, cWid, ri * 100 + ai * 13 + 7);
+      }
+
+      // Secondary cracks (cardinal) only once cracks are measurable (W_s > 0.05 mm)
+      if (Ws > 0.05) {
+        const sAngles = [0, Math.PI/2, Math.PI, 3*Math.PI/2];
+        for (let ai = 0; ai < sAngles.length; ai++) {
+          const ang = sAngles[ai];
+          const sx  = rx + Math.cos(ang) * sR;
+          const sy  = RY + Math.sin(ang) * sR;
+          drawCrack(sx, sy, ang, cLen * 0.55, cWid * 0.45 * wScale, ri * 200 + ai * 17 + 3);
+        }
+      }
+    }
+  }
+
+  /* ── 6. Spalling ───────────────────────────────────────── */
+  if (spalling) {
+    const sa = Math.min((corr - 60) / 40, 1.0);
+    for (let ri = 0; ri < RXS.length; ri++) {
+      const rx  = RXS[ri];
+      const gr  = rng(ri * 500 + 31);
+      const nCh = 4;
+      for (let ci = 0; ci < nCh; ci++) {
+        const cx  = rx + (gr() - 0.5) * covPx * 1.4;
+        const cy  = PNL.y + 8 + gr() * 32;
+        const sz  = 8 + gr() * 22;
+        const off = sa * (15 + gr() * 25) * (ci * 0.6 + 0.4);
+
+        ctx.save();
+        ctx.translate(cx, cy - off);
+        ctx.rotate((gr() - 0.5) * 0.6);
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.55, -sz * 0.35);
+        ctx.lineTo( sz * 0.65, -sz * 0.25);
+        ctx.lineTo( sz * 0.45,  sz * 0.48);
+        ctx.lineTo(-sz * 0.38,  sz * 0.40);
+        ctx.closePath();
+        ctx.fillStyle   = `rgba(98,102,108,${0.72 * sa})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(45,50,55,${0.85 * sa})`;
+        ctx.lineWidth   = 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  /* ── 4. Steel rebar cores ──────────────────────────────── */
+  for (const rx of RXS) {
+    // Drop shadow
+    const sh = ctx.createRadialGradient(rx + rebarPx*0.3, RY + rebarPx*0.3, 0, rx, RY, rebarPx * 1.45);
+    sh.addColorStop(0, 'rgba(0,0,0,0)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.arc(rx, RY, rebarPx * 1.4, 0, 6.283);
+    ctx.fill();
+
+    // Steel body
+    const sg = ctx.createRadialGradient(rx - rebarPx*0.28, RY - rebarPx*0.28, rebarPx*0.08, rx, RY, rebarPx);
+    sg.addColorStop(0,   '#e0eaf2');
+    sg.addColorStop(0.5, '#b8c5d0');
+    sg.addColorStop(1,   '#7890a4');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(rx, RY, rebarPx, 0, 6.283);
+    ctx.fill();
+
+    // Deformed-bar ribs
+    if (rebarPx > 7) {
+      ctx.strokeStyle = 'rgba(80,105,122,0.45)';
+      ctx.lineWidth = 1;
+      const ribs = 6;
+      for (let k = 0; k < ribs; k++) {
+        const bx = rx - rebarPx * 0.72 + k * rebarPx * 0.29;
+        ctx.beginPath();
+        ctx.moveTo(bx,               RY - rebarPx * 0.58);
+        ctx.lineTo(bx + rebarPx*0.14, RY + rebarPx * 0.58);
+        ctx.stroke();
+      }
+    }
+
+    // Specular highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(rx - rebarPx*0.24, RY - rebarPx*0.28, rebarPx*0.28, rebarPx*0.14, -Math.PI/4, 0, 6.283);
+    ctx.fill();
+  }
+
+  /* ── 7. Water particles ────────────────────────────────── */
+  for (const pt of PARTS) {
+    const wg = ctx.createRadialGradient(pt.x - pt.r*0.32, pt.y - pt.r*0.32, 0, pt.x, pt.y, pt.r);
+    wg.addColorStop(0, `rgba(140,210,255,${pt.a})`);
+    wg.addColorStop(1, `rgba(38,110,200,${pt.a * 0.55})`);
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.r, 0, 6.283);
+    ctx.fill();
+  }
+
+  /* ── Cascade failure overlay ───────────────────────────── */
+  if (failure) {
+    const fa = Math.min((corr - 85) / 15, 0.65);
+    ctx.fillStyle = `rgba(160,30,15,${fa * 0.25})`;
+    ctx.fillRect(PNL.x, PNL.y, PNL.w, PNL.h);
+
+    const gr = rng(777);
+    for (let k = 0; k < 5; k++) {
+      ctx.strokeStyle = `rgba(225,205,185,${fa * 0.75})`;
+      ctx.lineWidth   = 1.5 + gr() * 2;
+      ctx.beginPath();
+      let cx = PNL.x + gr() * PNL.w * 0.35, cy = PNL.y + gr() * PNL.h;
+      ctx.moveTo(cx, cy);
+      for (let j = 0; j < 14; j++) {
+        cx += 28 + gr() * 42;
+        cy += (gr() - 0.5) * 32;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore(); // end panel clip
+
+  /* ── Panel border + annotations ───────────────────────── */
+  ctx.strokeStyle = '#253d54';
+  ctx.lineWidth   = 1.5;
+  ctx.strokeRect(PNL.x, PNL.y, PNL.w, PNL.h);
+
+  // Cover depth dashed indicator (left edge)
+  const coverTopPx = RY + rebarPx;
+  const coverBotPx = PNL.y + PNL.h;
+  if (coverTopPx < coverBotPx - 4) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(79,172,222,0.35)';
+    ctx.setLineDash([3, 5]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PNL.x + 6, coverTopPx);
+    ctx.lineTo(PNL.x + 6, coverBotPx);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    // Label
+    ctx.fillStyle = 'rgba(79,172,222,0.6)';
+    ctx.font = '9px IBM Plex Mono, monospace';
+    ctx.fillText(`cover ${S.cover}mm`, PNL.x + 10, coverTopPx + 12);
+  }
+
+  // Cross-section label
+  ctx.fillStyle = 'rgba(120,165,200,0.4)';
+  ctx.font      = '9px IBM Plex Mono, monospace';
+  ctx.fillText('CROSS-SECTION', PNL.x + PNL.w - 95, PNL.y + PNL.h - 6);
+}
+
+/* ── Update UI ──────────────────────────────────────────────── */
+function updateUI(ph, active) {
+  const { du, p, sigSoft, ratSoft, ratEl, fct, Ws, xcCrit } = ph;
+  const corr  = S.corr;
+  const phase = topPhase(active);
+
+  /* Readouts */
+  setVal('rDeltaU', `${du.toFixed(3)} mm`);
+  setValCls('rP',     `${p.toFixed(2)} MPa`,
+    p > fct * 0.8 ? 'warn' : '');
+  // Display Hillerborg-softened stress (honest post-crack value, not runaway elastic)
+  setValCls('rSigma', `${sigSoft.toFixed(2)} MPa`,
+    ratEl > 1 ? 'warn' : ratEl > 0.5 ? '' : '');
+  setVal('rFct',   `${fct.toFixed(2)} MPa`);
+  // Show elastic ratio in warn/crit but note it reflects pre-softening severity
+  setValCls('rRatio', ratSoft.toFixed(2),
+    Ws > 0.05 ? 'crit' : Ws > 0 ? 'warn' : '');
+  // Critical depth at crack onset
+  setVal('rXcr', xcCrit < 5 ? `${xcCrit.toFixed(4)} mm` : '— mm');
+  // Bhargava surface crack width
+  setValCls('rWs', `${Ws.toFixed(4)} mm`,
+    Ws > 0.30 ? 'crit' : Ws > 0.05 ? 'warn' : Ws > 0 ? '' : '');
+
+  /* Phase badges */
+  document.getElementById('phaseBadges').innerHTML = active.map((on, i) =>
+    `<div class="phase-badge${on ? ' active' : ''}"><span class="phase-num">${i+1}</span>${PHASES[i].label}</div>`
+  ).join('');
+
+  /* Status — now driven by W_s (Bhargava) rather than elastic stress ratio */
+  const st = document.getElementById('statusTxt');
+  if      (corr > 85) { st.textContent = '⚠ CASCADE FAILURE'; st.className = 'status-txt s-fail'; }
+  else if (corr > 60) { st.textContent = '✕ SPALLING';        st.className = 'status-txt s-crit'; }
+  else if (Ws > 0.30) { st.textContent = '! WIDE CRACKS';     st.className = 'status-txt s-crit'; }
+  else if (Ws > 0.05) { st.textContent = '! CRACKED';         st.className = 'status-txt s-crit'; }
+  else if (Ws > 0)    { st.textContent = '~ MICRO-CRACKING';  st.className = 'status-txt s-warn'; }
+  else if (corr > 5)  { st.textContent = '~ CORROSION';       st.className = 'status-txt s-warn'; }
+  else if (corr > 0)  { st.textContent = '◎ WATER INGRESS';   st.className = 'status-txt s-warn'; }
+  else                { st.textContent = '✓ INTACT';           st.className = 'status-txt s-ok';  }
+
+  /* Phase description */
+  document.getElementById('footText').textContent = phase >= 0 ? PHASES[phase].desc : PHASE_DESCS_NONE;
+}
+
+function setVal(id, text) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className   = 'ro-val';
+}
+function setValCls(id, text, cls) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className   = 'ro-val' + (cls ? ' ' + cls : '');
+}
+
+/* ── Animation loop ─────────────────────────────────────────── */
+function loop(t) {
+  requestAnimationFrame(loop);
+  const ph     = physics(S.corr, S.diameter, S.cover, S.fc);
+  const active = activePhases(S.corr, ph);
+
+  if (S.corr > 0) spawnPart(t, S.corr);
+  tickParts(ph);
+
+  render(ph);
+  updateUI(ph, active);
+}
+
+/* ── Sliders ────────────────────────────────────────────────── */
+function bindSlider(sliderId, displayId, stateKey, fmt) {
+  const sl = document.getElementById(sliderId);
+  sl.addEventListener('input', () => {
+    S[stateKey] = +sl.value;
+    document.getElementById(displayId).textContent = fmt(+sl.value);
+  });
+}
+
+bindSlider('sCorr',  'vCorr',  'corr',     v => `${v}%`);
+bindSlider('sRebar', 'vRebar', 'diameter', v => `${v} mm`);
+bindSlider('sCover', 'vCover', 'cover',    v => `${v} mm`);
+bindSlider('sFc',    'vFc',    'fc',       v => `C${v}`);
+
+/* ── Boot ───────────────────────────────────────────────────── */
+buildTexture();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
